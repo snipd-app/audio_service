@@ -208,6 +208,7 @@ static NSMutableDictionary *nowPlayingInfo = nil;
       int actionCode = 1 << [actionIndex intValue];
       actionBits |= actionCode;
     }
+    enum AudioProcessingState oldProcessingState = processingState;
     processingState = [stateMap[@"processingState"] intValue];
     BOOL oldPlaying = playing;
     NSNumber *oldSpeed = speed;
@@ -230,6 +231,7 @@ static NSMutableDictionary *nowPlayingInfo = nil;
       [self updateIntervals];
     }
     if (playing != oldPlaying ||
+        processingState != oldProcessingState ||
         speed.doubleValue != oldSpeed.doubleValue ||
         position.longLongValue != oldPosition.longLongValue) {
       [self updateNowPlayingInfo];
@@ -331,7 +333,9 @@ static NSMutableDictionary *nowPlayingInfo = nil;
   if (@available(iOS 10.0, macOS 10.12.2, *)) {
     updated |= [self updateNowPlayingField:MPNowPlayingInfoPropertyMediaType value:@(MPNowPlayingInfoMediaTypeAudio)];
   }
-  updated |= [self updateNowPlayingField:MPNowPlayingInfoPropertyPlaybackRate value:(playing ? speed : [NSNumber numberWithDouble: 0.0])];
+  // The system advances the progress bar by this rate, so it is zero while no audio comes out.
+  BOOL advancing = playing && processingState != ApsLoading && processingState != ApsBuffering;
+  updated |= [self updateNowPlayingField:MPNowPlayingInfoPropertyPlaybackRate value:(advancing ? speed : [NSNumber numberWithDouble: 0.0])];
   updated |= [self updateNowPlayingField:MPNowPlayingInfoPropertyDefaultPlaybackRate value:(playing ? speed : [NSNumber numberWithDouble: 0.0])];
   updated |= [self updateNowPlayingField:MPNowPlayingInfoPropertyElapsedPlaybackTime value:[NSNumber numberWithDouble:([position doubleValue] / 1000)]];
   MPNowPlayingInfoCenter *center = [MPNowPlayingInfoCenter defaultCenter];
