@@ -220,7 +220,9 @@ static NSMutableDictionary *nowPlayingInfo = nil;
     repeatMode = stateMap[@"repeatMode"];
     shuffleMode = stateMap[@"shuffleMode"];
     updateTime = [NSNumber numberWithLongLong: msSinceEpoch];
-    if (playing && !commandCenter) {
+    // CarPlay can launch the app in the background with a paused item on
+    // screen; its play command must reach Dart before anything has played.
+    if (!commandCenter) {
 #if TARGET_OS_IPHONE
       [AVAudioSession sharedInstance];
 #endif
