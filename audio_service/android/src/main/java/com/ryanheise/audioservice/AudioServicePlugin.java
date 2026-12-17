@@ -60,6 +60,7 @@ import android.util.Log;
  */
 public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     private static String flutterEngineId = "audio_service_engine";
+    private static boolean creatingMainFlutterEngine;
     /** Must be called BEFORE any FlutterEngine is created. e.g. in Application class. */
     public static void setFlutterEngineId(String id) {
         flutterEngineId = id;
@@ -70,9 +71,13 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     public static synchronized FlutterEngine getFlutterEngine(Context context) {
         FlutterEngine flutterEngine = FlutterEngineCache.getInstance().get(flutterEngineId);
         if (flutterEngine == null) {
-            // XXX: The constructor triggers onAttachedToEngine so this variable doesn't help us.
-            // Maybe need a boolean flag to tell us we're currently loading the main flutter engine.
-            flutterEngine = new FlutterEngine(context.getApplicationContext());
+            // The constructor triggers onAttachedToEngine, which reads this flag.
+            creatingMainFlutterEngine = true;
+            try {
+                flutterEngine = new FlutterEngine(context.getApplicationContext());
+            } finally {
+                creatingMainFlutterEngine = false;
+            }
             String initialRoute = null;
             if (context instanceof FlutterActivity) {
                 final FlutterActivity activity = (FlutterActivity)context;
@@ -278,9 +283,16 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
             audioHandlerInterface = new AudioHandlerInterface(flutterPluginBinding.getBinaryMessenger());
             AudioService.init(audioHandlerInterface);
         }
-        if (mediaBrowser == null) {
+        // Binding to AudioService starts the main FlutterEngine and runs main(). Every
+        // FlutterEngine registers this plugin, including the ones other plugins create to run a
+        // background callback (a push message, a download), so only the main engine binds here.
+        // Its binding also keeps AudioService alive after whoever started it (a media button, a
+        // media browser) disconnects. Any other engine binds when an activity attaches or Dart
+        // configures the handler.
+        if (creatingMainFlutterEngine && mediaBrowser == null) {
             connect();
         }
+        clientInterface.setConnectToService(this::connect);
     }
 
     @Override
@@ -413,6 +425,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         private final MethodChannel channel;
         private boolean wrongEngineDetected;
         private boolean serviceConnectionFailed;
+        private Runnable connectToService;
 
         // This is implemented in Dart already.
         // But we may need to bring this back if we want to connect to another process's media session.
@@ -442,6 +455,10 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
 
         public void setWrongEngineDetected(boolean value) {
             wrongEngineDetected = value;
+        }
+
+        public void setConnectToService(Runnable connectToService) {
+            this.connectToService = connectToService;
         }
 
         public void setServiceConnectionFailed(boolean value) {
@@ -508,6 +525,9 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                         result.success(mapOf());
                     } else {
                         configureResult = result;
+                        if (connectToService != null) {
+                            connectToService.run();
+                        }
                     }
                     break;
                 }
